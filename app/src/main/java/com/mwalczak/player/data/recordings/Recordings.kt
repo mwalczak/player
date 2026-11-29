@@ -26,6 +26,9 @@ import java.io.File
 @Serializable
 enum class RecordingState { SCHEDULED, RECORDING, DONE, FAILED }
 
+/** A conversion to MP4 under way: [percent] done, and whether it's encoding anew (the slow way). */
+data class Conversion(val percent: Int, val reencoding: Boolean)
+
 /** A show recorded (or to be recorded) to a file on this device, to watch later, also offline. */
 @Serializable
 data class Recording(
@@ -164,13 +167,18 @@ class RecordingStore(context: Context, private val scope: CoroutineScope) {
         change { list -> list.filterNot { it.id == id } }
     }
 
-    private val _converting = MutableStateFlow<Map<String, Int>>(emptyMap())
-    /** Recordings being converted to MP4, with how far along (0–100). */
-    val converting: StateFlow<Map<String, Int>> = _converting.asStateFlow()
+    private val _converting = MutableStateFlow<Map<String, Conversion>>(emptyMap())
+    /** Recordings being converted to MP4, with how far along. */
+    val converting: StateFlow<Map<String, Conversion>> = _converting.asStateFlow()
+
+    private val _conversionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Why the last conversion of a recording didn't work (until it's tried again). */
+    val conversionErrors: StateFlow<Map<String, String>> = _conversionErrors.asStateFlow()
 
     /**
      * Turns a finished recording into an MP4 (for sharing; it plays here and on the TV just the
-     * same). The .ts is replaced once the MP4 is done, so it takes no extra space afterwards.
+     * same): copying picture and sound into it first, encoding them anew when that doesn't work.
+     * The .ts is replaced once the MP4 is done, so it takes no extra space afterwards.
      */
     suspend fun convertToMp4(id: String): Result<Recording> {
         val recording = get(id) ?: return Result.failure(IllegalStateException("It isn't on the phone any more"))
@@ -180,11 +188,28 @@ class RecordingStore(context: Context, private val scope: CoroutineScope) {
         if ((ts.parentFile?.usableSpace ?: 0) < ts.length() + (200L shl 20)) {
             return Result.failure(IllegalStateException("Not enough space: it needs about ${formatSize(ts.length())} free for a while"))
         }
-        _converting.update { it + (id to 0) }
+        _conversionErrors.update { it - id }
+        _converting.update { it + (id to Conversion(0, reencoding = false)) }
+        // Keeps the app going while it converts (re-encoding an hour takes a while), with progress.
+        ConvertService.start(app)
         return try {
             val part = File(ts.parentFile, ts.nameWithoutExtension + ".converting.mp4")
-            Mp4Converter.convert(app, ts, part) { percent -> _converting.update { it + (id to percent) } }
-                .map { converted(id, ts, it) }
+            val tracks = Mp4Converter.describeTracks(app, ts)
+            val video = Mp4Converter.videoOf(tracks)
+            val quick = Mp4Converter.convert(app, ts, part, reencode = false, video) { p -> _converting.update { it + (id to Conversion(p, false)) } }
+            val result = if (quick.isSuccess) {
+                quick
+            } else {
+                _converting.update { it + (id to Conversion(0, reencoding = true)) }
+                Mp4Converter.convert(app, ts, part, reencode = true, video) { p -> _converting.update { it + (id to Conversion(p, true)) } }
+                    .recoverCatching { slow ->
+                        throw IllegalStateException(
+                            "${slow.message}. Copying first: ${quick.exceptionOrNull()?.message}. Tracks: ${Mp4Converter.label(tracks).ifBlank { "unknown" }}",
+                        )
+                    }
+            }
+            result.map { converted(id, ts, it) }
+                .onFailure { error -> _conversionErrors.update { it + (id to "MP4 didn't work: ${error.message}") } }
         } finally {
             _converting.update { it - id }
         }

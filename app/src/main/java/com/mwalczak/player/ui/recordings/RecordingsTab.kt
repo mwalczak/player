@@ -97,6 +97,7 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
     }
 
     val converting by container.recordings.converting.collectAsStateWithLifecycle()
+    val conversionErrors by container.recordings.conversionErrors.collectAsStateWithLifecycle()
     /** Converts to MP4 (it goes on if this screen is left), then [then] with the converted one. */
     fun convert(recording: Recording, then: ((Recording) -> Unit)? = null) {
         Toast.makeText(context, "Converting ${recording.title} to MP4…", Toast.LENGTH_SHORT).show()
@@ -247,7 +248,11 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
                     formatSize(recording.bytes).takeIf { ok },
                     "MP4".takeIf { ok && recording.isMp4 },
                 ).joinToString(" · "),
-                note = if (progress != null) "Converting to MP4… $progress%" else recording.error,
+                note = when {
+                    progress?.reencoding == true -> "Encoding to MP4 anew (copying didn't work) – this takes a while… ${progress.percent}%"
+                    progress != null -> "Converting to MP4… ${progress.percent}%"
+                    else -> listOfNotNull(recording.error, conversionErrors[recording.id]).joinToString("\n").ifBlank { null }
+                },
                 busy = progress != null,
                 onClick = if (ok) ({ actions.openRecording(recording.id) }) else null,
                 menu = if (progress != null) emptyList() else listOfNotNull(
@@ -301,7 +306,7 @@ private fun RecordingRow(
                     note,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    maxLines = 3,
+                    maxLines = 8,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

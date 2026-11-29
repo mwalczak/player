@@ -74,6 +74,14 @@
                 android:value="Recording a live TV show the user scheduled, to watch later" />
         </service>
         <service
+            android:name=".data.recordings.ConvertService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Converting a recording the user asked to share into MP4" />
+        </service>
+        <service
             android:name=".cast.RecordingCastService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
