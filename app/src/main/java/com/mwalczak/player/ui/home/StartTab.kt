@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
@@ -82,6 +83,8 @@ internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorit
         library.lists.forEach { add("list-${it.id}") }
         if (pinned.isNotEmpty()) add("")
         pinned.forEach { add("category-${it.id}") }
+        if (library.savedSearches.isNotEmpty() && catalog != null) add("")
+        if (catalog != null) library.savedSearches.forEach { add("search-$it") }
     }
     val target = memory.target { it in keys }
     RestoreFocus(memory, target?.let(keys::indexOf) ?: -1, ready = true, gridState)
@@ -155,6 +158,22 @@ internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorit
                     modifier = Modifier.remembered("category-${category.id}"),
                     onPlay = { actions.play(category.name, channels, 0) },
                     onBrowse = { actions.openCategory(category.id) },
+                )
+            }
+        }
+        // Searches kept from All channels or Search: what matches them now.
+        if (library.savedSearches.isNotEmpty() && catalog != null) {
+            header("Saved searches")
+            items(library.savedSearches, key = { "search-$it" }) { query ->
+                val channels = remember(catalog, query) { catalog.search(query, limit = Int.MAX_VALUE) }
+                Tile(
+                    title = query,
+                    icon = Icons.Default.Bookmark,
+                    channels = channels,
+                    empty = "No channels match it right now",
+                    modifier = Modifier.remembered("search-$query"),
+                    onPlay = { actions.play(query, channels, 0) },
+                    onBrowse = { actions.openCategory(SAVED_SEARCH + query) },
                 )
             }
         }

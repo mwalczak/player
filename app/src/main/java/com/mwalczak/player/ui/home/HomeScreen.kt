@@ -40,9 +40,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarViewWeek
@@ -97,6 +102,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import com.mwalczak.player.data.Catalog
 import com.mwalczak.player.data.pinnedIn
+import com.mwalczak.player.data.isSavedSearch
 import com.mwalczak.player.data.CatalogState
 import com.mwalczak.player.data.Channel
 import com.mwalczak.player.data.ChannelMatcher
@@ -120,6 +126,9 @@ import kotlinx.coroutines.withContext
 
 const val ALL_CHANNELS = "__all__"
 const val RECENT = "__recent__"
+
+/** A saved search opened like a category: "search:<what was typed>". */
+const val SAVED_SEARCH = "search:"
 
 private enum class Tab(val label: String, val icon: ImageVector, val inNavigation: Boolean = true) {
     Start("Home", Icons.Default.Home),
@@ -566,8 +575,14 @@ private fun CategoryCard(
 
 @Composable
 private fun SearchTab(container: AppContainer, actions: Actions, state: CatalogState) {
+    val library by container.library.library.collectAsStateWithLifecycle()
     WithCatalog(container, state) { catalog ->
-        SearchContent(catalog) { results ->
+        SearchContent(
+            catalog,
+            savedSearches = library.savedSearches,
+            isSaved = library::isSavedSearch,
+            onToggleSaved = container.library::toggleSavedSearch,
+        ) { results ->
             ChannelGrid(
                 container,
                 results,
@@ -578,9 +593,19 @@ private fun SearchTab(container: AppContainer, actions: Actions, state: CatalogS
     }
 }
 
-/** A search field over the whole catalog; [results] renders the matches. */
+/**
+ * A search field over the whole catalog; [results] renders the matches. With [onToggleSaved], a
+ * search can be kept (it shows on Home), and the kept ones are offered while the field is empty.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchContent(catalog: Catalog, results: @Composable (List<Channel>) -> Unit) {
+fun SearchContent(
+    catalog: Catalog,
+    savedSearches: List<String> = emptyList(),
+    isSaved: (String) -> Boolean = { false },
+    onToggleSaved: ((String) -> Unit)? = null,
+    results: @Composable (List<Channel>) -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var matches by remember { mutableStateOf<List<Channel>>(emptyList()) }
 
@@ -596,7 +621,21 @@ fun SearchContent(catalog: Catalog, results: @Composable (List<Channel>) -> Unit
             placeholder = { Text("Search ${catalog.channels.size} channels") },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                if (query.isNotBlank()) {
+                    Row {
+                        if (onToggleSaved != null) {
+                            val saved = isSaved(query)
+                            IconButton(onClick = { onToggleSaved(query) }) {
+                                Icon(
+                                    if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                    if (saved) "Forget this search" else "Save this search (on Home)",
+                                    tint = if (saved) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear") }
+                    }
+                }
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -606,6 +645,14 @@ fun SearchContent(catalog: Catalog, results: @Composable (List<Channel>) -> Unit
                 .fillMaxWidth(),
         )
         when {
+            query.isBlank() && savedSearches.isNotEmpty() -> Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("Saved searches", startPadding = 0.dp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    savedSearches.forEach { saved ->
+                        AssistChip(onClick = { query = saved }, label = { Text(saved) }, leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(18.dp)) })
+                    }
+                }
+            }
             query.isBlank() -> EmptyState("Type a channel name, e.g. “sport” or “polsat”.")
             matches.isEmpty() -> EmptyState("No channels match “$query”.")
             else -> results(matches)
@@ -625,15 +672,18 @@ fun CategoryScreen(container: AppContainer, actions: Actions, categoryId: String
     val catalog = (state as? CatalogState.Ready)?.let { browsable ?: it.catalog }
     BackHandler { actions.backHome() }
 
-    val title = when (categoryId) {
-        ALL_CHANNELS -> "All channels"
-        RECENT -> "Recently watched"
+    val savedSearch = categoryId.takeIf { it.startsWith(SAVED_SEARCH) }?.removePrefix(SAVED_SEARCH)
+    val title = when {
+        savedSearch != null -> savedSearch
+        categoryId == ALL_CHANNELS -> "All channels"
+        categoryId == RECENT -> "Recently watched"
         else -> catalog?.categories?.firstOrNull { it.id == categoryId }?.name ?: "Channels"
     }
     val channels = remember(catalog, categoryId, library.recent) {
-        when (categoryId) {
-            ALL_CHANNELS -> catalog?.channels.orEmpty()
-            RECENT -> library.recent
+        when {
+            savedSearch != null -> catalog?.search(savedSearch, limit = Int.MAX_VALUE).orEmpty()
+            categoryId == ALL_CHANNELS -> catalog?.channels.orEmpty()
+            categoryId == RECENT -> library.recent
             else -> catalog?.channelsIn(categoryId).orEmpty()
         }
     }
@@ -671,6 +721,18 @@ fun CategoryScreen(container: AppContainer, actions: Actions, categoryId: String
                     singleLine = true,
                     modifier = Modifier.weight(1f, fill = false).widthIn(max = 420.dp).fillMaxWidth(),
                 )
+                // All channels: what's typed can be kept as a search on Home; a saved one can be forgotten.
+                val keep = savedSearch ?: filter.takeIf { categoryId == ALL_CHANNELS && it.isNotBlank() }
+                if (keep != null) {
+                    val saved = library.isSavedSearch(keep)
+                    IconButton(onClick = { container.library.toggleSavedSearch(keep) }) {
+                        Icon(
+                            if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            if (saved) "Forget this search" else "Save this search (on Home)",
+                            tint = if (saved) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                }
                 // Plays what's shown (the whole category, or what the filter left) with autoplay on.
                 TextButton(onClick = { actions.autoplay(title, shown) }, enabled = shown.isNotEmpty()) {
                     Icon(Icons.Default.Autorenew, null)
@@ -679,7 +741,13 @@ fun CategoryScreen(container: AppContainer, actions: Actions, categoryId: String
             }
         }
         if (shown.isEmpty()) {
-            EmptyState(if (catalog == null && categoryId != RECENT) "Loading channels…" else "No channels here.")
+            EmptyState(
+                when {
+                    catalog == null && categoryId != RECENT -> "Loading channels…"
+                    savedSearch != null -> "No channels match “$savedSearch” right now."
+                    else -> "No channels here."
+                },
+            )
         } else {
             ChannelGrid(
                 container,

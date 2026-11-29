@@ -45,6 +45,7 @@ object Libraries {
             pinnedCategories = (mine.pinnedCategories + imported.pinnedCategories).distinct(),
             pinnedNames = imported.pinnedNames + mine.pinnedNames,
             hiddenCategories = (mine.hiddenCategories + imported.hiddenCategories).distinct(),
+            savedSearches = mine.savedSearches + imported.savedSearches.filterNot { mine.isSavedSearch(it) },
         )
     }
 

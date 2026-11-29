@@ -318,7 +318,7 @@ class SyncManager(
     }
 }
 
-private fun Library.isEmpty() = favorites.isEmpty() && lists.isEmpty() && pinnedCategories.isEmpty()
+private fun Library.isEmpty() = favorites.isEmpty() && lists.isEmpty() && pinnedCategories.isEmpty() && savedSearches.isEmpty()
 
 private fun SyncPayload.withLibrary(library: Library) = copy(library = library)
 

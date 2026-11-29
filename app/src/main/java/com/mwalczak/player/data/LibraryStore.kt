@@ -37,7 +37,16 @@ data class Library(
     val pinnedNames: Map<String, String> = emptyMap(),
     /** Names of the categories left out of Live TV, Search and the guide (names: ids get renumbered). */
     val hiddenCategories: List<String> = emptyList(),
+    /** Channel searches kept to come back to (e.g. "tnt sport"), shown on Home. */
+    val savedSearches: List<String> = emptyList(),
 )
+
+/** The same search however it was typed (case, accents, spaces, word order aside). */
+private fun searchIdentity(query: String): String =
+    ChannelMatcher.searchKey(query).split(' ').filter { it.isNotBlank() }.sorted().joinToString(" ")
+
+/** Whether [query] is one of the saved searches. */
+fun Library.isSavedSearch(query: String): Boolean = searchIdentity(query).let { id -> id.isNotEmpty() && savedSearches.any { searchIdentity(it) == id } }
 
 /** The pinned categories as they are in [categories]: found by name (ids change), by id for old pins without one. */
 fun Library.pinnedIn(categories: List<Category>): List<Category> {
@@ -122,6 +131,18 @@ class LibraryStore(context: Context, private val scope: CoroutineScope, profileI
     fun setCategoryHidden(name: String, hidden: Boolean) = update { lib ->
         lib.copy(hiddenCategories = if (hidden) (lib.hiddenCategories + name).distinct() else lib.hiddenCategories - name)
     }
+
+    /** Keeps [query] on Home to come back to, or forgets it when it's kept already. */
+    fun toggleSavedSearch(query: String) = update { lib ->
+        val text = query.trim().replace(Regex("\\s+"), " ")
+        when {
+            text.isEmpty() -> lib
+            lib.isSavedSearch(text) -> lib.copy(savedSearches = lib.savedSearches.filterNot { searchIdentity(it) == searchIdentity(text) })
+            else -> lib.copy(savedSearches = lib.savedSearches + text)
+        }
+    }
+
+    fun moveSavedSearch(from: Int, to: Int) = update { it.copy(savedSearches = it.savedSearches.move(from, to)) }
 
     fun setHiddenCategories(names: List<String>) = update { it.copy(hiddenCategories = names.distinct().sorted()) }
 

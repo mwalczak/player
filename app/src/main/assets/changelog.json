@@ -159,5 +159,16 @@
     "items": [
       "The phone's remote bar shows how far the recording on the TV is – drag it to jump anywhere in it"
     ]
+  },
+  {
+    "id": 18,
+    "date": "2026-11-29",
+    "title": "Saved searches",
+    "items": [
+      "Keep a search to come back to: type it in All channels or Search and tap the bookmark next to it",
+      "Home → Saved searches: a tile for each, with the channels that match it now (any word order); ▶ plays them all",
+      "Search shows your saved searches while the field is empty; tap the bookmark again to forget one",
+      "Saved with your profile, so they reach your other devices too"
+    ]
   }
 ]
