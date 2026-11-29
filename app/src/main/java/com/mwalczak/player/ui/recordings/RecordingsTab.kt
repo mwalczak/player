@@ -1,5 +1,8 @@
 package com.mwalczak.player.ui.recordings
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,12 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mwalczak.player.AppContainer
 import com.mwalczak.player.data.recordings.Recording
+import com.mwalczak.player.data.recordings.RecordingExport
 import com.mwalczak.player.data.recordings.RecordingState
 import com.mwalczak.player.data.recordings.formatDuration
 import com.mwalczak.player.data.recordings.formatSize
@@ -51,6 +58,7 @@ import com.mwalczak.player.ui.common.CardShape
 import com.mwalczak.player.ui.common.ChannelLogo
 import com.mwalczak.player.ui.common.RecordRed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -63,6 +71,31 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
     val dateTime = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     var deleting by remember { mutableStateOf<Recording?>(null) }
+    val context = LocalContext.current
+
+    // "Save to a folder…": the system picker (Downloads, an SD card, or a cloud app's folder).
+    var saving by remember { mutableStateOf<Recording?>(null) }
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(RecordingExport.MIME)) { uri ->
+        val recording = saving ?: return@rememberLauncherForActivityResult
+        saving = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        Toast.makeText(context, "Saving ${recording.title} (${formatSize(recording.bytes)})…", Toast.LENGTH_SHORT).show()
+        // Goes on if this screen is left; a few GB take a while.
+        container.appScope.launch {
+            RecordingExport.copyTo(context, recording, uri)
+                .onSuccess { Toast.makeText(context, "Saved: ${recording.title}", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(context, "Not saved: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    fun share(recording: Recording) {
+        val intent = RecordingExport.shareIntent(context, recording)
+        if (intent == null) {
+            Toast.makeText(context, "The recording isn't on the phone any more", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { Toast.makeText(context, "No app to share it with", Toast.LENGTH_LONG).show() }
+    }
 
     val scheduled = recordings.filter { it.state == RecordingState.SCHEDULED }
     val recorded = recordings.filter { it.state == RecordingState.DONE || it.state == RecordingState.FAILED }.sortedByDescending { it.start }
@@ -173,7 +206,14 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
                 ).joinToString(" · "),
                 note = recording.error,
                 onClick = if (ok) ({ actions.openRecording(recording.id) }) else null,
-                menu = listOf("Delete" to { deleting = recording }),
+                menu = listOfNotNull(
+                    ("Share…" to { share(recording) }).takeIf { ok },
+                    ("Save to a folder…" to {
+                        saving = recording
+                        saveTo.launch(RecordingExport.fileName(recording))
+                    }).takeIf { ok },
+                    "Delete" to { deleting = recording },
+                ),
             )
         }
     }
@@ -223,7 +263,13 @@ private fun RecordingRow(
                 menu.forEach { (label, action) ->
                     DropdownMenuItem(
                         text = { Text(label) },
-                        leadingIcon = { if (label == "Delete") Icon(Icons.Default.Delete, null) },
+                        leadingIcon = {
+                            when (label) {
+                                "Delete" -> Icon(Icons.Default.Delete, null)
+                                "Share…" -> Icon(Icons.Default.Share, null)
+                                "Save to a folder…" -> Icon(Icons.Default.DriveFileMove, null)
+                            }
+                        },
                         onClick = { open = false; action() },
                     )
                 }

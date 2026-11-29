@@ -170,5 +170,15 @@
       "Search shows your saved searches while the field is empty; tap the bookmark again to forget one",
       "Saved with your profile, so they reach your other devices too"
     ]
+  },
+  {
+    "id": 19,
+    "date": "2026-11-29",
+    "title": "Share recordings",
+    "items": [
+      "Recordings → ⋮ → Share…: send a recording to Google Drive, Dropbox, OneDrive or any app on the phone",
+      "⋮ → Save to a folder…: copy it to Downloads, an SD card or a cloud folder you pick",
+      "Recordings are .ts files: VLC and most players open them"
+    ]
   }
 ]

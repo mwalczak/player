@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recordings handed to other apps (Share → Google Drive, Dropbox…), and nothing else. -->
+<paths>
+    <external-files-path name="recordings" path="Movies/Recordings/" />
+    <files-path name="recordings-internal" path="Recordings/" />
+</paths>
