@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
         if (data.scheme == "bunnyplayer" && data.host == "play") {
             data.lastPathSegment?.toIntOrNull()?.let { appContainer.openChannel.value = it }
         }
+        if (data.scheme == "bunnyplayer" && data.host == "recordings") appContainer.openRecordings.value = true
     }
 
     override fun onStart() {

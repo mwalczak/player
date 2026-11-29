@@ -51,10 +51,12 @@ object Routes {
     const val LIST = "list/{id}"
     const val PICKER = "picker/{id}"
     const val PLAYER = "player"
+    const val RECORDING = "recording/{id}"
 
     fun category(id: String) = "category/${android.net.Uri.encode(id)}"
     fun list(id: String) = "list/$id"
     fun picker(id: String) = "picker/$id"
+    fun recording(id: String) = "recording/${android.net.Uri.encode(id)}"
 }
 
 /** Callbacks shared by every screen that shows channels. */
@@ -69,6 +71,11 @@ class Actions(
         val queue = PlaybackQueue(title, channels, index.coerceIn(channels.indices), autoplay = autoplay)
         val target = container.remote.target.value
         if (target != null) {
+            // The phone's recording has the account's only stream: the TV would cut it off.
+            if (container.recordings.blocksWatching.value) {
+                Toast.makeText(context, "Recording – ${target.name} can play when it ends (one stream on your account)", Toast.LENGTH_LONG).show()
+                return
+            }
             container.appScope.launch {
                 container.remote.play(target, queue)
                     .onSuccess { Toast.makeText(context, "▶ ${it.playing} on ${target.name}", Toast.LENGTH_SHORT).show() }
@@ -104,6 +111,15 @@ class Actions(
     fun openCategory(id: String) = nav.navigate(Routes.category(id))
     fun openList(id: String) = nav.navigate(Routes.list(id))
     fun openPicker(listId: String) = nav.navigate(Routes.picker(listId))
+
+    /** Plays a recording; from the live player (waiting for that recording) it takes its place. */
+    fun openRecording(id: String) {
+        if (nav.currentDestination?.route == Routes.PLAYER) {
+            nav.navigate(Routes.recording(id)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+        } else {
+            nav.navigate(Routes.recording(id))
+        }
+    }
     fun back() = nav.popBackStack()
 
     /** Leaves a list or category for the Home page, not the tab it was opened from. */
@@ -192,6 +208,13 @@ fun AppNavigation(container: AppContainer) {
         )
     }
 
+    // A recording's notification: Recordings on Home.
+    LaunchedEffect(Unit) {
+        container.openRecordings.collect { open ->
+            if (open && nav.currentDestination?.route != Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
+        }
+    }
+
     // Channels sent from a phone (this device acting as the TV).
     LaunchedEffect(Unit) {
         container.remote.commands.collect { command ->
@@ -217,7 +240,10 @@ fun AppNavigation(container: AppContainer) {
         composable(Routes.PICKER) { entry ->
             ChannelPickerScreen(container, actions, listId = entry.arguments?.getString("id").orEmpty())
         }
-        composable(Routes.PLAYER) { PlayerScreen(container, onExit = { actions.back() }) }
+        composable(Routes.PLAYER) { PlayerScreen(container, onExit = { actions.back() }, onWatchRecording = actions::openRecording) }
+        composable(Routes.RECORDING) { entry ->
+            com.mwalczak.player.ui.recordings.RecordingPlayerScreen(container, entry.arguments?.getString("id").orEmpty(), onExit = { actions.back() })
+        }
     }
 }
 

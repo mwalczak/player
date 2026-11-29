@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Recording shows: in the foreground (with a notification), also with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Favorites row on the Android TV home screen and "Continue watching". -->
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
@@ -42,7 +45,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- bunnyplayer://play/<stream id>: from reminders and the TV home screen. -->
+            <!-- bunnyplayer://play/<stream id>: from reminders and the TV home screen; bunnyplayer://recordings. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -50,6 +53,18 @@
                 <data android:scheme="bunnyplayer" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".data.recordings.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Recording a live TV show the user scheduled, to watch later" />
+        </service>
+        <receiver
+            android:name=".data.recordings.RecordingReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".data.reminders.ReminderReceiver"

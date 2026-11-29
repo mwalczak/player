@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,8 @@ import com.mwalczak.player.AppContainer
 import com.mwalczak.player.data.CatalogState
 import com.mwalczak.player.data.Channel
 import com.mwalczak.player.data.pinnedIn
+import com.mwalczak.player.data.recordings.RecordingState
+import com.mwalczak.player.ui.common.rememberIsTv
 import com.mwalczak.player.ui.Actions
 import com.mwalczak.player.ui.common.CardShape
 import com.mwalczak.player.ui.common.ChannelLogo
@@ -56,7 +59,7 @@ import com.mwalczak.player.ui.common.rememberFocusMemory
  * one to browse; ▶ on it starts watching from its first channel.
  */
 @Composable
-internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorites: () -> Unit) {
+internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorites: () -> Unit, onBrowseRecordings: () -> Unit = {}) {
     val library by container.library.library.collectAsStateWithLifecycle()
     val catalogState by container.catalog.state.collectAsStateWithLifecycle()
     val browsable by container.browsable.collectAsStateWithLifecycle()
@@ -68,9 +71,13 @@ internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorit
     val memory = rememberFocusMemory()
     val profiles by container.profiles.profiles.collectAsStateWithLifecycle()
     val showProfile = profiles.profiles.size > 1
+    // Recording is for phones and tablets.
+    val showRecordings = !rememberIsTv()
+    val recordings by container.recordings.recordings.collectAsStateWithLifecycle()
     val keys = buildList {
         if (showProfile) add("")
         add(FAVORITES_TILE)
+        if (showRecordings) add(RECORDINGS_TILE)
         if (library.lists.isNotEmpty()) add("")
         library.lists.forEach { add("list-${it.id}") }
         if (pinned.isNotEmpty()) add("")
@@ -102,6 +109,25 @@ internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorit
                 onPlay = { actions.play("Favorites", favorites, 0) },
                 onBrowse = onBrowseFavorites,
             )
+        }
+        if (showRecordings) {
+            item(key = RECORDINGS_TILE) {
+                val done = recordings.count { it.state == RecordingState.DONE }
+                val scheduled = recordings.count { it.pending }
+                Tile(
+                    title = "Recordings",
+                    icon = Icons.Default.VideoLibrary,
+                    channels = recordings.filter { it.state == RecordingState.DONE }.sortedByDescending { it.start }.map { it.channel }.distinctBy { it.streamId },
+                    empty = if (scheduled > 0) "$scheduled scheduled" else "Long-press a show in the guide to record it",
+                    count = listOfNotNull(
+                        "$done recorded".takeIf { done > 0 },
+                        "$scheduled scheduled".takeIf { scheduled > 0 },
+                    ).joinToString(" · "),
+                    modifier = Modifier.remembered(RECORDINGS_TILE),
+                    onPlay = null,
+                    onBrowse = onBrowseRecordings,
+                )
+            }
         }
         if (library.lists.isNotEmpty()) {
             header("My lists")
@@ -136,6 +162,7 @@ internal fun StartTab(container: AppContainer, actions: Actions, onBrowseFavorit
 }
 
 private const val FAVORITES_TILE = "favorites"
+private const val RECORDINGS_TILE = "recordings"
 
 private fun LazyGridScope.header(text: String) =
     item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader(text) }
@@ -148,8 +175,11 @@ private fun Tile(
     channels: List<Channel>,
     empty: String,
     modifier: Modifier,
-    onPlay: () -> Unit,
+    /** ▶ to start watching it; none when null. */
+    onPlay: (() -> Unit)?,
     onBrowse: () -> Unit,
+    /** Below the logos; "N channels" by default. */
+    count: String = "${channels.size} channels",
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -181,7 +211,7 @@ private fun Tile(
                     channels.take(4).forEach { ChannelLogo(it.icon, Modifier.size(36.dp)) }
                 }
                 Text(
-                    "${channels.size} channels",
+                    count,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -189,6 +219,6 @@ private fun Tile(
                 )
             }
         }
-        IconButton(onClick = onPlay, enabled = channels.isNotEmpty()) { Icon(Icons.Default.PlayArrow, "Play $title") }
+        if (onPlay != null) IconButton(onClick = onPlay, enabled = channels.isNotEmpty()) { Icon(Icons.Default.PlayArrow, "Play $title") }
     }
 }

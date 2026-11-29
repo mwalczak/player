@@ -2,6 +2,8 @@ package com.mwalczak.player.ui.guide
 
 import com.mwalczak.player.ui.common.Show
 import com.mwalczak.player.ui.common.ReminderDialog
+import com.mwalczak.player.ui.common.rememberIsTv
+import com.mwalczak.player.ui.common.showMark
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.ScrollState
@@ -251,8 +253,9 @@ private fun GuideGrid(
 
     // Remote navigation keeps a time cursor: ▲/▼ go to whatever is on at that time in the row
     // above/below (not to whichever cell happens to be nearest on screen), ◀/▶ move it along.
-    // Long-press a show that hasn't started: reminder.
+    // Long-press a show that hasn't started: reminder (and recording one that's on, on a phone).
     val reminders by container.reminders.reminders.collectAsStateWithLifecycle()
+    val recordings by container.recordings.recordings.collectAsStateWithLifecycle()
     var reminding by remember { mutableStateOf<Show?>(null) }
     reminding?.let { ReminderDialog(container, it, onDismiss = { reminding = null }) }
 
@@ -355,7 +358,7 @@ private fun GuideGrid(
                                 cursorSec = cursorSec,
                                 cursorRequester = requester(index),
                                 onCellFocused = { cellStart -> if (!movingVertically) cursorSec = maxOf(cellStart, visibleStartSec()) },
-                                hasReminder = { start -> reminders.any { it.channel.streamId == channel.streamId && it.start == start } },
+                                markFor = { start -> showMark(reminders, recordings, channel.streamId, start) },
                                 onRemind = { p -> reminding = Show(channel, p.title, p.start, p.stop) },
                             ) {
                                 onPlay(index)
@@ -434,10 +437,11 @@ private fun ProgrammeCells(
     cursorSec: Long,
     cursorRequester: FocusRequester,
     onCellFocused: (startSec: Long) -> Unit,
-    hasReminder: (startSec: Long) -> Boolean,
+    markFor: (startSec: Long) -> String?,
     onRemind: (Programme) -> Unit,
     onClick: () -> Unit,
 ) {
+    val canRecord = !rememberIsTv()
     val visible = programmes.filter { it.stop > windowStart && it.start < windowEnd }
     if (visible.isEmpty()) {
         GuideCell(
@@ -466,9 +470,9 @@ private fun ProgrammeCells(
                 onAir = p.start <= now && now < p.stop,
                 dim = p.stop <= now,
                 modifier = if (p === target) Modifier.focusRequester(cursorRequester) else Modifier,
-                reminder = hasReminder(p.start),
+                mark = markFor(p.start),
                 onFocused = { onCellFocused(cellStart) },
-                onLongClick = if (p.start > now) ({ onRemind(p) }) else null,
+                onLongClick = if (p.start > now || (canRecord && p.stop > now)) ({ onRemind(p) }) else null,
                 onClick = onClick,
             )
             cursor = stop
@@ -486,9 +490,10 @@ private fun GuideCell(
     onAir: Boolean,
     dim: Boolean,
     modifier: Modifier = Modifier,
-    reminder: Boolean = false,
+    /** "🔔" (reminder) or "⏺" (recording) before the time. */
+    mark: String? = null,
     onFocused: () -> Unit,
-    /** Long-press (or long OK on a remote): set a reminder; only for shows that haven't started. */
+    /** Long-press (or long OK on a remote): reminder or recording; not for shows that are over. */
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -518,9 +523,9 @@ private fun GuideCell(
         )
         if (time != null) {
             Text(
-                if (reminder) "🔔 $time" else time,
+                if (mark != null) "$mark $time" else time,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (reminder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (mark != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }
@@ -541,6 +546,8 @@ private fun GuideSearchResults(
 ) {
     var hits by remember { mutableStateOf<List<GuideHit>>(emptyList()) }
     val reminders by container.reminders.reminders.collectAsStateWithLifecycle()
+    val recordings by container.recordings.recordings.collectAsStateWithLifecycle()
+    val canRecord = !rememberIsTv()
     var reminding by remember { mutableStateOf<Show?>(null) }
     reminding?.let { ReminderDialog(container, it, onDismiss = { reminding = null }) }
     LaunchedEffect(query, version) {
@@ -570,8 +577,8 @@ private fun GuideSearchResults(
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = LocalIndication.current,
-                                // Long-press a show that hasn't started: reminder.
-                                onLongClick = if (hit.programme.start > now) ({
+                                // Long-press a show that hasn't started: reminder; one that's on: recording.
+                                onLongClick = if (hit.programme.start > now || (canRecord && hit.programme.stop > now)) ({
                                     reminding = Show(hit.channel, hit.programme.title, hit.programme.start, hit.programme.stop)
                                 }) else null,
                             ) {
@@ -581,9 +588,9 @@ private fun GuideSearchResults(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        val reminded = reminders.any { it.channel.streamId == hit.channel.streamId && it.start == hit.programme.start }
+                        val mark = showMark(reminders, recordings, hit.channel.streamId, hit.programme.start)
                         Text(
-                            (if (reminded) "🔔 " else "") + whenLabel(hit.programme, now, time),
+                            (if (mark != null) "$mark " else "") + whenLabel(hit.programme, now, time),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (onAir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.width(110.dp),

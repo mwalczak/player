@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.outlined.PushPin
@@ -124,6 +125,8 @@ private enum class Tab(val label: String, val icon: ImageVector, val inNavigatio
     Start("Home", Icons.Default.Home),
     // Opened from its tile on Home, so not in the navigation itself.
     Favorites("Favorites", Icons.Default.Star, inNavigation = false),
+    // Also opened from Home (phones and tablets).
+    Recordings("Recordings", Icons.Default.VideoLibrary, inNavigation = false),
     Live("Live TV", Icons.Default.LiveTv),
     Guide("TV guide", Icons.Default.CalendarViewWeek),
     Search("Search", Icons.Default.Search),
@@ -147,6 +150,14 @@ fun HomeScreen(container: AppContainer, actions: Actions) {
         tab = Tab.Start
     }
     var confirmingExit by remember { mutableStateOf(false) }
+    // A recording's notification opens Recordings.
+    val openRecordings by container.openRecordings.collectAsStateWithLifecycle()
+    LaunchedEffect(openRecordings) {
+        if (openRecordings) {
+            tab = Tab.Recordings
+            container.openRecordings.value = false
+        }
+    }
     com.mwalczak.player.ui.common.WhatsNewAfterUpdate(container)
     BackHandler { if (tab != Tab.Start) tab = Tab.Start else confirmingExit = true }
     if (confirmingExit) {
@@ -172,7 +183,8 @@ fun HomeScreen(container: AppContainer, actions: Actions) {
                 CrashReportBanner()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
-                        Tab.Start -> StartTab(container, actions, onBrowseFavorites = { tab = Tab.Favorites })
+                        Tab.Start -> StartTab(container, actions, onBrowseFavorites = { tab = Tab.Favorites }, onBrowseRecordings = { tab = Tab.Recordings })
+                        Tab.Recordings -> com.mwalczak.player.ui.recordings.RecordingsTab(container, actions)
                         Tab.Live -> LiveTab(container, actions, catalogState)
                         Tab.Guide -> GuideTab(container, actions)
                         Tab.Search -> SearchTab(container, actions, catalogState)
@@ -217,7 +229,7 @@ fun HomeScreen(container: AppContainer, actions: Actions) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Tab.entries.filter { it != Tab.Settings && it.inNavigation }.forEach {
                         NavigationBarItem(
-                            selected = tab == it || (it == Tab.Start && tab == Tab.Favorites),
+                            selected = tab == it || (it == Tab.Start && (tab == Tab.Favorites || tab == Tab.Recordings)),
                             onClick = { tab = it },
                             icon = { Icon(it.icon, contentDescription = null) },
                             label = { Text(it.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
@@ -236,7 +248,7 @@ fun HomeScreen(container: AppContainer, actions: Actions) {
                     Spacer(Modifier.weight(1f))
                     Tab.entries.filter { it.inNavigation }.forEach {
                         NavigationRailItem(
-                            selected = tab == it || (it == Tab.Start && tab == Tab.Favorites),
+                            selected = tab == it || (it == Tab.Start && (tab == Tab.Favorites || tab == Tab.Recordings)),
                             onClick = { tab = it },
                             icon = { Icon(it.icon, contentDescription = null) },
                             label = { Text(it.label, maxLines = 1) },

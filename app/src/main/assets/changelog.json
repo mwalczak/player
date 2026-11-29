@@ -129,5 +129,16 @@
       "Favorites, lists and pins stay with their profile even if sync runs while you switch",
       "A login can have only one profile (two profiles with one login would share their favorites)"
     ]
+  },
+  {
+    "id": 15,
+    "date": "2026-11-29",
+    "title": "Recordings",
+    "items": [
+      "Record shows on the phone or tablet: long-press a show in the TV guide (or tap ● while watching) – one that's on records from now to its end",
+      "It records in the background with the screen off, starting 2 min early and going on 5 min after the end; a notification shows it, with Stop",
+      "Home → Recordings: watch them later, also offline, with pause and seeking; a recording can be watched from its start while it still records",
+      "Your account has one stream, so watching (and casting to the TV) waits while a recording runs"
+    ]
   }
 ]

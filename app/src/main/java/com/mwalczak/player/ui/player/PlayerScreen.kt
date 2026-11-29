@@ -3,6 +3,7 @@
 package com.mwalczak.player.ui.player
 
 import androidx.media3.common.C
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.ClosedCaptionOff
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Audiotrack
@@ -134,7 +135,7 @@ private val resizeModes = listOf(
 )
 
 @Composable
-fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
+fun PlayerScreen(container: AppContainer, onExit: () -> Unit, onWatchRecording: (String) -> Unit = {}) {
     val queue = remember { container.pendingQueue }
     val creds by produceState<Credentials?>(null) { value = container.settings.currentCredentials() }
     if (queue == null) {
@@ -142,7 +143,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         return
     }
     val c = creds ?: return Box(Modifier.fillMaxSize().background(Color.Black))
-    PlayerContent(container, c, queue, onExit)
+    PlayerContent(container, c, queue, onExit, onWatchRecording)
 }
 
 @Composable
@@ -151,6 +152,7 @@ private fun PlayerContent(
     creds: Credentials,
     queue: com.mwalczak.player.PlaybackQueue,
     onExit: () -> Unit,
+    onWatchRecording: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -190,6 +192,19 @@ private fun PlayerContent(
     val reminders by container.reminders.reminders.collectAsStateWithLifecycle()
     var reminding by remember { mutableStateOf<com.mwalczak.player.ui.common.Show?>(null) }
     reminding?.let { com.mwalczak.player.ui.common.ReminderDialog(container, it, onDismiss = { reminding = null }) }
+    // Recording (phone, tablet): the show on now, or a while of the channel when there's no guide.
+    val canRecord = !com.mwalczak.player.ui.common.rememberIsTv()
+    val recordings by container.recordings.recordings.collectAsStateWithLifecycle()
+    val activeRecording by container.recordings.active.collectAsStateWithLifecycle()
+    val blocked by container.recordings.blocksWatching.collectAsStateWithLifecycle()
+    var recordingChannel by remember { mutableStateOf<com.mwalczak.player.data.Channel?>(null) }
+    recordingChannel?.let { com.mwalczak.player.ui.common.RecordNowDialog(container, it, onDismiss = { recordingChannel = null }) }
+    fun recordNow() {
+        val now = System.currentTimeMillis() / 1000
+        val onAir = state.epg.firstOrNull { it.startEpochSec <= now && now < it.endEpochSec }
+        if (onAir != null) reminding = com.mwalczak.player.ui.common.Show(state.playing, onAir.title, onAir.startEpochSec, onAir.endEpochSec)
+        else recordingChannel = state.playing
+    }
     var resizeIndex by remember { mutableIntStateOf(0) }
     var interaction by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
@@ -202,7 +217,11 @@ private fun PlayerContent(
     var busyWarning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // Also skipped right after the browsing preview handed its stream over: that "other viewer" is us.
     var cleared by remember {
-        mutableStateOf(queue.fromRemote || System.currentTimeMillis() - container.previewStoppedAtMillis < 15_000)
+        mutableStateOf(
+            queue.fromRemote || System.currentTimeMillis() - container.previewStoppedAtMillis < 15_000 ||
+                // The stream in use is our own recording: the player says so itself.
+                container.recordings.blocksWatching.value,
+        )
     }
     LaunchedEffect(Unit) {
         if (!cleared) {
@@ -414,6 +433,10 @@ private fun PlayerContent(
                 onRetry = { controller.select(state.index) },
                 onNext = { controller.next() },
                 modifier = Modifier.align(Alignment.Center),
+                // Waiting for a recording: watch it from the start, or stop it to watch live.
+                recording = activeRecording?.takeIf { blocked },
+                onWatchRecording = { onWatchRecording(it) },
+                onStopRecording = { container.recordings.stopActive() },
             )
             PlaybackStatus.Playing -> Unit
         }
@@ -487,9 +510,15 @@ private fun PlayerContent(
                 onReload = { controller.reload(); poke() },
                 onAutoplay = { controller.toggleAutoplay(); poke() },
                 onStopAutoplay = { controller.stopAutoplay(); poke() },
+                onRecord = if (canRecord) ({ recordNow() }) else null,
+                recordingHere = activeRecording?.channel?.streamId == state.playing.streamId,
                 castButton = {
                     // Hand the channel being watched over to the TV and stop playing here.
                     CastButton(container, tint = Color.White) { device ->
+                        if (container.recordings.blocksWatching.value) {
+                            android.widget.Toast.makeText(context, "Recording – the TV can play when it ends (one stream on your account)", android.widget.Toast.LENGTH_LONG).show()
+                            return@CastButton
+                        }
                         scope.launch {
                             val queue = com.mwalczak.player.PlaybackQueue(
                                 state.queueTitle,
@@ -544,7 +573,8 @@ private fun PlayerContent(
         ) {
             SchedulePanel(
                 state,
-                hasReminder = { start -> reminders.any { it.channel.streamId == state.playing.streamId && it.start == start } },
+                canRecord = canRecord,
+                markFor = { start -> com.mwalczak.player.ui.common.showMark(reminders, recordings, state.playing.streamId, start) },
                 onRemind = { entry -> reminding = com.mwalczak.player.ui.common.Show(state.playing, entry.title, entry.startEpochSec, entry.endEpochSec) },
             )
         }
@@ -577,6 +607,9 @@ private fun Overlay(
     onReload: () -> Unit,
     onAutoplay: () -> Unit,
     onStopAutoplay: () -> Unit,
+    /** ● Record (phones and tablets); null on a TV. */
+    onRecord: (() -> Unit)?,
+    recordingHere: Boolean,
     castButton: @Composable () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -659,6 +692,15 @@ private fun Overlay(
             }
             IconButton(onClick = onAddToList, modifier = Modifier.focusRing()) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to list", tint = Color.White)
+            }
+            if (onRecord != null) {
+                IconButton(onClick = onRecord, modifier = Modifier.focusRing()) {
+                    Icon(
+                        Icons.Default.FiberManualRecord,
+                        if (recordingHere) "Recording this channel" else "Record",
+                        tint = if (recordingHere) com.mwalczak.player.ui.common.RecordRed else Color.White,
+                    )
+                }
             }
             IconButton(onClick = onResize, modifier = Modifier.focusRing()) { Icon(Icons.Default.AspectRatio, "Aspect: $resizeLabel", tint = Color.White) }
             Box(Modifier.focusRing()) { castButton() }
@@ -768,7 +810,7 @@ private fun Modifier.focusRing(): Modifier {
 }
 
 @Composable
-private fun SchedulePanel(state: PlayerUiState, hasReminder: (startSec: Long) -> Boolean, onRemind: (EpgEntry) -> Unit) {
+private fun SchedulePanel(state: PlayerUiState, canRecord: Boolean, markFor: (startSec: Long) -> String?, onRemind: (EpgEntry) -> Unit) {
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val now = System.currentTimeMillis() / 1000
     val first = remember { FocusRequester() }
@@ -805,13 +847,14 @@ private fun SchedulePanel(state: PlayerUiState, hasReminder: (startSec: Long) ->
                     .fillMaxWidth()
                     .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
                     .background(if (onAir) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    // OK on a show that hasn't started: reminder.
-                    .then(if (entry.startEpochSec > now) Modifier.clickable { onRemind(entry) } else Modifier.focusable())
+                    // OK on a show that hasn't started: reminder; on a phone also recording (the one on now too).
+                    .then(if (entry.startEpochSec > now || (canRecord && onAir)) Modifier.clickable { onRemind(entry) } else Modifier.focusable())
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                val reminded = hasReminder(entry.startEpochSec)
+                val mark = markFor(entry.startEpochSec)
+                val reminded = mark != null
                 Text(
-                    (if (reminded) "🔔 " else "") +
+                    (if (mark != null) "$mark " else "") +
                         "${time.format(Date(entry.startEpochSec * 1000))} – ${time.format(Date(entry.endEpochSec * 1000))}",
                     color = if (reminded) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.labelMedium,
@@ -876,7 +919,15 @@ private fun ChannelPanel(state: PlayerUiState, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun FailurePanel(message: String, onRetry: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+private fun FailurePanel(
+    message: String,
+    onRetry: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    recording: com.mwalczak.player.data.recordings.Recording? = null,
+    onWatchRecording: (String) -> Unit = {},
+    onStopRecording: () -> Unit = {},
+) {
     Column(
         modifier
             .padding(24.dp)
@@ -886,9 +937,16 @@ private fun FailurePanel(message: String, onRetry: () -> Unit, onNext: () -> Uni
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(message, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onRetry) { Text("Retry") }
-            OutlinedButton(onClick = onNext) { Text("Next channel") }
+        if (recording != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { onWatchRecording(recording.id) }) { Text("Watch the recording") }
+                OutlinedButton(onClick = onStopRecording) { Text("Stop recording") }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onRetry) { Text("Retry") }
+                OutlinedButton(onClick = onNext) { Text("Next channel") }
+            }
         }
     }
 }

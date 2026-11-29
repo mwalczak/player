@@ -183,9 +183,40 @@ class PlayerController(
         }
     }
 
+    /** A recording holds the account's only stream: nothing plays until it ends. */
+    private var blockedByRecording = false
+    private val blockJob: Job
+
     init {
         player.addListener(listener)
         synchronized(container.players) { container.players += this }
+        blockJob = scope.launch { container.recordings.blocksWatching.collect(::onRecordingBlock) }
+    }
+
+    private fun onRecordingBlock(blocked: Boolean) {
+        if (blocked) {
+            if (player.mediaItemCount == 0) return // not started yet: play() says so when it does
+            stallJob?.cancel()
+            retryJob?.cancel()
+            limitJob?.cancel()
+            silenceJob?.cancel()
+            player.stop()
+            blockedByRecording = true
+            _state.update { it.copy(status = PlaybackStatus.Failed(recordingMessage())) }
+        } else if (blockedByRecording) {
+            // The recording is over: the channel comes back (when the app is in front).
+            blockedByRecording = false
+            play(_state.value.playing, notice = null)
+        }
+    }
+
+    private fun recordingMessage(): String {
+        val recording = container.recordings.active.value
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        val what = recording?.let {
+            "Recording “${it.title}” on ${it.channel.name} until ${time.format(java.util.Date(container.recordings.windowOf(it).second * 1000))}. "
+        } ?: "A recording is going on. "
+        return what + "Your account allows one stream at a time, so watching waits until it ends."
     }
 
     /** The app is in the background: nothing may play (or start playing) until it's back. */
@@ -283,7 +314,7 @@ class PlayerController(
             while (true) {
                 delay(1_000)
                 val autoplay = _state.value.autoplay ?: break
-                if (inBackground) continue
+                if (inBackground || blockedByRecording) continue
                 val ticked = autoplay.tick(_state.value.status)
                 if (ticked == null) next() else _state.update { it.copy(autoplay = ticked) }
             }
@@ -338,6 +369,7 @@ class PlayerController(
 
     /** Re-tunes to the live edge, e.g. when returning from the background. */
     fun release() {
+        blockJob.cancel()
         autoplayJob?.cancel()
         silenceJob?.cancel()
         stallJob?.cancel()
@@ -370,6 +402,15 @@ class PlayerController(
             .setMediaId(channel.streamId.toString())
             .build()
         player.setMediaItem(item)
+        if (container.recordings.blocksWatching.value) {
+            // Its turn comes when the recording ends.
+            player.stop()
+            blockedByRecording = true
+            _state.update { it.copy(status = PlaybackStatus.Failed(recordingMessage())) }
+            loadEpg(channel)
+            return
+        }
+        blockedByRecording = false
         // In the background (autoplay, failover) only the channel changes; it starts on return.
         if (!inBackground) {
             player.prepare()

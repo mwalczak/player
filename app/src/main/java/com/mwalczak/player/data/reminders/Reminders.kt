@@ -186,7 +186,10 @@ class ReminderReceiver : BroadcastReceiver() {
         val reminders = (context.applicationContext as PlayerApp).container.reminders
         when (intent.action) {
             ReminderStore.ACTION_FIRE -> intent.getStringExtra(ReminderStore.EXTRA_ID)?.let(reminders::fire)
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> reminders.reschedule()
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                reminders.reschedule()
+                (context.applicationContext as PlayerApp).container.recordings.reschedule()
+            }
         }
     }
 }

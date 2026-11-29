@@ -8,6 +8,7 @@ import com.mwalczak.player.data.CatalogState
 import com.mwalczak.player.data.epg.EpgRepository
 import com.mwalczak.player.data.epg.GuideUpdates
 import com.mwalczak.player.data.reminders.ReminderStore
+import com.mwalczak.player.data.recordings.RecordingStore
 import com.mwalczak.player.data.tvhome.TvHome
 import com.mwalczak.player.ui.player.PlayerController
 import com.mwalczak.player.data.sync.SyncClient
@@ -89,6 +90,8 @@ class AppContainer(context: Context) {
     val remote = RemoteControl(context, httpClient, settings, catalog, library, appScope)
     val epg = EpgRepository(context, httpClient, xtream, appScope, profiles.current.id)
     val reminders = ReminderStore(context, appScope).also { it.reschedule() }
+    /** Shows recorded to this device; while one records, the account's only stream is taken. */
+    val recordings = RecordingStore(context, appScope)
     val tvHome = TvHome(context, appScope)
 
     /** The catalog without the hidden categories: what Live TV, Search and the guide offer. */
@@ -112,6 +115,9 @@ class AppContainer(context: Context) {
 
     /** ⏮ / ⏭ pressed on the small window: "previous" or "next". */
     val pictureInPictureCommands = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** bunnyplayer://recordings (a recording's notification): show Recordings. */
+    val openRecordings = MutableStateFlow(false)
 
     /** A channel to open (bunnyplayer://play/<id> from a reminder or the TV home screen), until it's played. */
     val openChannel = MutableStateFlow<Int?>(null)
@@ -165,6 +171,8 @@ class AppContainer(context: Context) {
     }
 
     init {
+        // Recordings due while the app wasn't running (or after a reboot) start now.
+        appScope.launch { recordings.reschedule() }
         // Whatever login is in use belongs to the current profile (first sign-in, signing in again).
         appScope.launch { settings.credentials.collect { profiles.updateCurrentLogin(it) } }
         // The provider renumbers its categories when one is added or removed: keep pins (and
