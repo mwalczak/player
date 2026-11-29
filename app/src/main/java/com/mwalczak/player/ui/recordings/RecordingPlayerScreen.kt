@@ -184,6 +184,7 @@ private fun RecordingPlayer(
                     RemoteCommand.Pause -> player.pause()
                     RemoteCommand.Resume -> player.play()
                     is RemoteCommand.SeekBy -> player.seekTo((player.currentPosition + command.deltaMs).coerceAtLeast(0))
+                    is RemoteCommand.SeekTo -> player.seekTo(command.positionMs)
                     RemoteCommand.Stop -> onExit()
                     else -> Unit
                 }

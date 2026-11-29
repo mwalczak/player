@@ -200,6 +200,11 @@ class RemoteControl(
         runCatching { send(device, RemoteRequest("seekby", positionMs = deltaMs)) }
     }
 
+    /** Moves the recording on [device] to [positionMs]. */
+    suspend fun seekTo(device: RemoteDevice, positionMs: Long): Result<RemoteStatus> = withContext(Dispatchers.IO) {
+        runCatching { send(device, RemoteRequest("seek", positionMs = positionMs)) }
+    }
+
     /** Switches [device] to another feed of the channel it shows. */
     suspend fun feed(device: RemoteDevice, channel: Channel): Result<RemoteStatus> = withContext(Dispatchers.IO) {
         runCatching { send(device, RemoteRequest("feed", channels = listOf(channel))) }
@@ -290,6 +295,7 @@ class RemoteControl(
             "pause" -> emit(RemoteCommand.Pause)
             "resume" -> emit(RemoteCommand.Resume)
             "seekby" -> emit(RemoteCommand.SeekBy(cmd.positionMs))
+            "seek" -> emit(RemoteCommand.SeekTo(cmd.positionMs.coerceAtLeast(0)))
             else -> return 400 to currentStatus(error = "unknown command")
         }
         return 200 to currentStatus()

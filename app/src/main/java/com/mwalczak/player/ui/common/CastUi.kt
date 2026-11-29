@@ -45,11 +45,15 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -185,13 +189,16 @@ fun RemoteBar(container: AppContainer, modifier: Modifier = Modifier) {
                     Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = RecordRed)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(device.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            s.recording + "  ·  " + clock(s.positionMs) + (if (s.durationMs > 0) " / " + clock(s.durationMs) else ""),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(s.recording, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { container.remote.select(null) }) { Icon(Icons.Default.Close, "Stop casting") }
+                }
+                RecordingProgress(s) { position ->
+                    scope.launch {
+                        container.remote.seekTo(device, position)
+                            .onSuccess { container.remote.refreshSoon() }
+                            .onFailure { Toast.makeText(context, "${device.name}: ${it.message}", Toast.LENGTH_SHORT).show() }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { seek(-10_000) }) { Icon(Icons.Default.Replay10, "Back 10 seconds on TV") }
@@ -298,4 +305,43 @@ private fun clock(ms: Long): String {
     val m = total % 3600 / 60
     val sec = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/**
+ * Where the recording on the TV is, as a bar to drag anywhere in it ([onSeek] when let go). Between
+ * the TV's answers (every few seconds) the time runs on here while it plays.
+ */
+@Composable
+private fun RecordingProgress(status: RemoteStatus, onSeek: (Long) -> Unit) {
+    val duration = status.durationMs
+    var now by remember { mutableLongStateOf(status.positionMs) }
+    LaunchedEffect(status) {
+        now = status.positionMs
+        while (!status.paused && status.positionMs >= 0) {
+            kotlinx.coroutines.delay(1_000)
+            now = if (duration > 0) minOf(now + 1_000, duration) else now + 1_000
+        }
+    }
+    var dragging by remember { mutableStateOf(false) }
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val shown = if (dragging) (dragged * duration).toLong() else now
+    Column(Modifier.fillMaxWidth().padding(end = 12.dp)) {
+        Slider(
+            value = if (dragging) dragged else if (duration > 0) (now.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+            onValueChange = {
+                dragging = true
+                dragged = it
+            },
+            onValueChangeFinished = {
+                dragging = false
+                now = (dragged * duration).toLong()
+                onSeek(now)
+            },
+            enabled = duration > 0,
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(clock(shown), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            Text(if (duration > 0) clock(duration) else "–", style = MaterialTheme.typography.labelSmall)
+        }
+    }
 }

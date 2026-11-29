@@ -14,7 +14,7 @@ data class RemoteDevice(val name: String, val host: String, val port: Int) {
 /**
  * Body of `POST /command`. [type] is one of play, next, previous, last, stop, reload, feed
  * (channels[0]), login; for a phone's recording: recording (title, [port], [path], [positionMs],
- * [growing]), pause, resume, seekby ([positionMs] forward, or back when negative).
+ * [growing]), pause, resume, seekby ([positionMs] forward, or back when negative), seek (to [positionMs]).
  */
 @Serializable
 data class RemoteRequest(
@@ -71,6 +71,7 @@ sealed interface RemoteCommand {
     data object Pause : RemoteCommand
     data object Resume : RemoteCommand
     data class SeekBy(val deltaMs: Long) : RemoteCommand
+    data class SeekTo(val positionMs: Long) : RemoteCommand
 }
 
 /** A phone's recording playing here, published for remote status requests. */

@@ -301,7 +301,7 @@ private fun PlayerContent(
                 RemoteCommand.Reload -> controller.reload()
                 is RemoteCommand.Feed -> controller.playFeed(command.channel)
                 is RemoteCommand.Play, is RemoteCommand.PlayRecording -> Unit // handled by navigation
-                RemoteCommand.Pause, RemoteCommand.Resume, is RemoteCommand.SeekBy -> Unit // for recordings
+                RemoteCommand.Pause, RemoteCommand.Resume, is RemoteCommand.SeekBy, is RemoteCommand.SeekTo -> Unit // for recordings
             }
         }
     }

@@ -151,5 +151,13 @@
       "Pause, ±seconds and stop from the phone's remote bar; the phone keeps sending with its screen off and remembers where the TV got to",
       "Recording itself stays on phones and tablets (the TV has too little space)"
     ]
+  },
+  {
+    "id": 17,
+    "date": "2026-11-29",
+    "title": "Progress bar for recordings on the TV",
+    "items": [
+      "The phone's remote bar shows how far the recording on the TV is – drag it to jump anywhere in it"
+    ]
   }
 ]
