@@ -54,4 +54,25 @@ class RecordingExportTest {
         assertTrue(copied.isSuccess)
         assertArrayEquals(File(recording.file!!).readBytes(), target.readBytes())
     }
+
+    @Test
+    fun `a converted MP4 takes the place of the ts, and is shared as MP4`() {
+        val store = RecordingStore(context, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
+        val now = System.currentTimeMillis() / 1000
+        val recording = Recording(Channel(1, "TVN24"), "News", now + 3_600, now + 7_200)
+        store.schedule(recording)
+        val ts = File(store.directory, "news.ts").apply { writeBytes(ByteArray(2_000)) }
+        store.began(recording.id, ts, 1)
+        store.ended(recording.id, null)
+
+        val part = File(store.directory, "news.converting.mp4").apply { writeBytes(ByteArray(1_500)) }
+        val converted = store.converted(recording.id, ts, part)
+        assertTrue(converted.isMp4)
+        assertEquals(1_500L, converted.bytes)
+        assertTrue(!ts.exists() && !part.exists() && File(converted.file!!).exists())
+
+        // (Shared through the file provider like any recording; only one test may use it, it caches its folder.)
+        assertEquals("video/mp4", RecordingExport.mimeOf(File(converted.file!!)))
+        assertEquals("news.mp4", RecordingExport.fileName(converted))
+    }
 }

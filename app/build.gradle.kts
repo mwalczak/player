@@ -84,6 +84,8 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.ui)
+    // Recordings (.ts) to MP4 for sharing, without re-encoding the picture.
+    implementation(libs.media3.transformer)
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

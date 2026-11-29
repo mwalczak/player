@@ -11,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Serves recordings to the TV on the local network: `GET /recording/<token>.ts`, with byte
+ * Serves recordings to the TV on the local network: `GET /recording/<token>.ts` (or .mp4), with byte
  * ranges so the TV can seek. Only files shared with [share] are served, under a random token.
  * Kept free of Android types so it is unit-testable.
  */
@@ -30,7 +30,7 @@ class RecordingFileServer {
             socket = server
             Thread({ accept(server) }, "recording-server").apply { isDaemon = true }.start()
         }
-        val path = "/recording/${UUID.randomUUID()}.ts"
+        val path = "/recording/${UUID.randomUUID()}.${file.extension.ifBlank { "ts" }}"
         shared[path] = file
         return path
     }
@@ -76,7 +76,7 @@ class RecordingFileServer {
             val count = (last - first + 1).coerceAtLeast(0)
             val head = buildString {
                 append(if (range != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-                append("Content-Type: video/mp2t\r\n")
+                append(if (file.name.endsWith(".mp4", ignoreCase = true)) "Content-Type: video/mp4\r\n" else "Content-Type: video/mp2t\r\n")
                 append("Accept-Ranges: bytes\r\n")
                 append("Content-Length: $count\r\n")
                 if (range != null) append("Content-Range: bytes $first-$last/$length\r\n")

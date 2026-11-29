@@ -135,7 +135,9 @@ private fun RecordingPlayer(
     castButton: (@Composable (position: () -> Long) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    fun item() = MediaItem.Builder().setUri(uri).setMimeType(MimeTypes.VIDEO_MP2T).build()
+    // A recording as recorded (.ts) or converted (.mp4).
+    val mime = if (uri.path.orEmpty().endsWith(".mp4", ignoreCase = true)) MimeTypes.VIDEO_MP4 else MimeTypes.VIDEO_MP2T
+    fun item() = MediaItem.Builder().setUri(uri).setMimeType(mime).build()
     val player = remember(uri) {
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)

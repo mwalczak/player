@@ -51,6 +51,9 @@ data class Recording(
     /** Still to come or going on: it holds the account's stream at that time. */
     val pending: Boolean get() = state == RecordingState.SCHEDULED || state == RecordingState.RECORDING
 
+    /** Converted to MP4 (plays everywhere); otherwise the .ts as recorded. */
+    val isMp4: Boolean get() = file?.endsWith(".mp4", ignoreCase = true) == true
+
     val recordedSeconds: Long get() = if (recordedFrom != null && recordedUntil != null) recordedUntil - recordedFrom else 0
 
     companion object {
@@ -159,6 +162,42 @@ class RecordingStore(context: Context, private val scope: CoroutineScope) {
         if (recording.state == RecordingState.SCHEDULED) unalarm(recording)
         recording.file?.let { scope.launch(Dispatchers.IO) { File(it).delete() } }
         change { list -> list.filterNot { it.id == id } }
+    }
+
+    private val _converting = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** Recordings being converted to MP4, with how far along (0–100). */
+    val converting: StateFlow<Map<String, Int>> = _converting.asStateFlow()
+
+    /**
+     * Turns a finished recording into an MP4 (for sharing; it plays here and on the TV just the
+     * same). The .ts is replaced once the MP4 is done, so it takes no extra space afterwards.
+     */
+    suspend fun convertToMp4(id: String): Result<Recording> {
+        val recording = get(id) ?: return Result.failure(IllegalStateException("It isn't on the phone any more"))
+        if (recording.isMp4) return Result.success(recording)
+        val ts = RecordingExport.fileOf(recording) ?: return Result.failure(IllegalStateException("Only a finished recording can be converted"))
+        if (id in _converting.value) return Result.failure(IllegalStateException("It's being converted already"))
+        if ((ts.parentFile?.usableSpace ?: 0) < ts.length() + (200L shl 20)) {
+            return Result.failure(IllegalStateException("Not enough space: it needs about ${formatSize(ts.length())} free for a while"))
+        }
+        _converting.update { it + (id to 0) }
+        return try {
+            val part = File(ts.parentFile, ts.nameWithoutExtension + ".converting.mp4")
+            Mp4Converter.convert(app, ts, part) { percent -> _converting.update { it + (id to percent) } }
+                .map { converted(id, ts, it) }
+        } finally {
+            _converting.update { it - id }
+        }
+    }
+
+    /** The MP4 ([part]) is done: it takes the place of the .ts. */
+    internal fun converted(id: String, ts: File, part: File): Recording {
+        val mp4 = File(ts.parentFile, ts.nameWithoutExtension + ".mp4")
+        mp4.delete()
+        check(part.renameTo(mp4)) { "Couldn't save the MP4" }
+        ts.delete()
+        update(id) { it.copy(file = mp4.absolutePath, bytes = mp4.length()) }
+        return get(id)!!
     }
 
     fun savePosition(id: String, positionMs: Long) = update(id) { it.copy(positionMs = positionMs) }

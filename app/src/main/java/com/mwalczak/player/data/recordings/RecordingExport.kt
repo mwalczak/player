@@ -21,7 +21,7 @@ object RecordingExport {
         val file = fileOf(recording) ?: return null
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND)
-            .setType(MIME)
+            .setType(mimeOf(file))
             .putExtra(Intent.EXTRA_STREAM, uri)
             .putExtra(Intent.EXTRA_SUBJECT, recording.title)
             .putExtra(Intent.EXTRA_TITLE, recording.title)
@@ -44,4 +44,8 @@ object RecordingExport {
     fun fileName(recording: Recording): String = fileOf(recording)?.name ?: RecordingService.fileName(recording)
 
     const val MIME = "video/mp2t"
+    const val MP4 = "video/mp4"
+
+    /** What kind of video a recording file is: MP4 once converted, MPEG-TS as recorded. */
+    fun mimeOf(file: File): String = if (file.name.endsWith(".mp4", ignoreCase = true)) MP4 else MIME
 }

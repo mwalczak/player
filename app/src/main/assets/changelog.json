@@ -180,5 +180,14 @@
       "⋮ → Save to a folder…: copy it to Downloads, an SD card or a cloud folder you pick",
       "Recordings are .ts files: VLC and most players open them"
     ]
+  },
+  {
+    "id": 20,
+    "date": "2026-11-29",
+    "title": "Recordings as MP4",
+    "items": [
+      "Recordings → ⋮ → Convert to MP4: plays everywhere (Google Drive's preview, Photos, other phones), same picture quality, takes a minute or so",
+      "Share… offers to convert first; the MP4 replaces the .ts, so it takes no extra space, and it still plays here and on the TV"
+    ]
   }
 ]

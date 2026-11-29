@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.MoreVert
@@ -75,10 +76,10 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
 
     // "Save to a folder…": the system picker (Downloads, an SD card, or a cloud app's folder).
     var saving by remember { mutableStateOf<Recording?>(null) }
-    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(RecordingExport.MIME)) { uri ->
-        val recording = saving ?: return@rememberLauncherForActivityResult
+    val onPicked: (android.net.Uri?) -> Unit = onPicked@{ uri ->
+        val recording = saving ?: return@onPicked
         saving = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@onPicked
         Toast.makeText(context, "Saving ${recording.title} (${formatSize(recording.bytes)})…", Toast.LENGTH_SHORT).show()
         // Goes on if this screen is left; a few GB take a while.
         container.appScope.launch {
@@ -87,6 +88,26 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
                 .onFailure { Toast.makeText(context, "Not saved: ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
+    // The picker is told the kind of file: a .ts as recorded, or the MP4 it was converted to.
+    val saveTs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(RecordingExport.MIME), onPicked)
+    val saveMp4 = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(RecordingExport.MP4), onPicked)
+    fun saveToFolder(recording: Recording) {
+        saving = recording
+        (if (recording.isMp4) saveMp4 else saveTs).launch(RecordingExport.fileName(recording))
+    }
+
+    val converting by container.recordings.converting.collectAsStateWithLifecycle()
+    /** Converts to MP4 (it goes on if this screen is left), then [then] with the converted one. */
+    fun convert(recording: Recording, then: ((Recording) -> Unit)? = null) {
+        Toast.makeText(context, "Converting ${recording.title} to MP4…", Toast.LENGTH_SHORT).show()
+        container.appScope.launch {
+            container.recordings.convertToMp4(recording.id)
+                .onSuccess { if (then != null) then(it) else Toast.makeText(context, "MP4 ready: ${it.title}", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(context, "Not converted: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    // Sharing a .ts: MP4 plays everywhere (Drive's preview, other phones), so it's offered first.
+    var sharing by remember { mutableStateOf<Recording?>(null) }
     fun share(recording: Recording) {
         val intent = RecordingExport.shareIntent(context, recording)
         if (intent == null) {
@@ -103,6 +124,26 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
     val free by produceState(-1L, recordings.size) { value = withContext(Dispatchers.IO) { container.recordings.directory.usableSpace } }
     val used = recordings.sumOf { it.bytes }
     val tv by container.remote.target.collectAsStateWithLifecycle()
+
+    sharing?.let { recording ->
+        AlertDialog(
+            onDismissRequest = { sharing = null },
+            title = { Text("Share as MP4?") },
+            text = {
+                Text(
+                    "MP4 plays everywhere – Google Drive's preview, Photos, other phones. Converting keeps the picture as it is " +
+                        "and takes a minute or so; the MP4 then replaces the .ts here. A .ts opens in VLC and most players.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    sharing = null
+                    convert(recording) { converted -> share(converted) }
+                }) { Text("Convert and share") }
+            },
+            dismissButton = { TextButton(onClick = { sharing = null; share(recording) }) { Text("Share the .ts") } },
+        )
+    }
 
     deleting?.let { recording ->
         AlertDialog(
@@ -189,6 +230,7 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
         }
         items(recorded, key = { "r-${it.id}" }) { recording ->
             val ok = recording.state == RecordingState.DONE
+            val progress = converting[recording.id]
             RecordingRow(
                 recording,
                 icon = {
@@ -203,15 +245,15 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
                     recording.channel.name,
                     formatDuration(recording.recordedSeconds).takeIf { ok },
                     formatSize(recording.bytes).takeIf { ok },
+                    "MP4".takeIf { ok && recording.isMp4 },
                 ).joinToString(" · "),
-                note = recording.error,
+                note = if (progress != null) "Converting to MP4… $progress%" else recording.error,
+                busy = progress != null,
                 onClick = if (ok) ({ actions.openRecording(recording.id) }) else null,
-                menu = listOfNotNull(
-                    ("Share…" to { share(recording) }).takeIf { ok },
-                    ("Save to a folder…" to {
-                        saving = recording
-                        saveTo.launch(RecordingExport.fileName(recording))
-                    }).takeIf { ok },
+                menu = if (progress != null) emptyList() else listOfNotNull(
+                    ("Share…" to { if (recording.isMp4) share(recording) else sharing = recording }).takeIf { ok },
+                    ("Save to a folder…" to { saveToFolder(recording) }).takeIf { ok },
+                    ("Convert to MP4" to { convert(recording) }).takeIf { ok && !recording.isMp4 },
                     "Delete" to { deleting = recording },
                 ),
             )
@@ -237,6 +279,8 @@ private fun RecordingRow(
     note: String?,
     onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
+    /** Something going on (e.g. converting) rather than a problem. */
+    busy: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Row(
@@ -253,10 +297,20 @@ private fun RecordingRow(
             Text(recording.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (note != null) {
-                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         icon()
+        if (menu.isEmpty()) {
+            Box(Modifier.size(12.dp))
+            return@Row
+        }
         Box {
             IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More for ${recording.title}") }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -268,6 +322,7 @@ private fun RecordingRow(
                                 "Delete" -> Icon(Icons.Default.Delete, null)
                                 "Share…" -> Icon(Icons.Default.Share, null)
                                 "Save to a folder…" -> Icon(Icons.Default.DriveFileMove, null)
+                                "Convert to MP4" -> Icon(Icons.Default.Movie, null)
                             }
                         },
                         onClick = { open = false; action() },
