@@ -69,6 +69,7 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
     // Space on the phone, worked out off the main thread.
     val free by produceState(-1L, recordings.size) { value = withContext(Dispatchers.IO) { container.recordings.directory.usableSpace } }
     val used = recordings.sumOf { it.bytes }
+    val tv by container.remote.target.collectAsStateWithLifecycle()
 
     deleting?.let { recording ->
         AlertDialog(
@@ -85,7 +86,7 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
+        item { Column {
             Text(
                 buildString {
                     append("Saved on this device")
@@ -95,7 +96,11 @@ fun RecordingsTab(container: AppContainer, actions: Actions) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
+            // With a TV picked (cast button), a recording plays there.
+            tv?.let {
+                Text("Tap a recording to play it on ${it.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        } }
         active?.let { recording ->
             item(key = "active") {
                 val end = container.recordings.windowOf(recording).second

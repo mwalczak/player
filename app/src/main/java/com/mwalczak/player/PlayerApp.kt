@@ -116,6 +116,27 @@ class AppContainer(context: Context) {
     /** ⏮ / ⏭ pressed on the small window: "previous" or "next". */
     val pictureInPictureCommands = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
+    /** Serves this phone's recordings to the TV (only while one plays there). */
+    val recordingServer = com.mwalczak.player.cast.RecordingFileServer()
+
+    /**
+     * Plays recording [id] on [device] from [positionMs]: this phone serves the file on the local
+     * network (no stream from the provider), kept going with the screen off until the TV stops.
+     */
+    suspend fun castRecording(device: com.mwalczak.player.cast.RemoteDevice, id: String, positionMs: Long): Result<Unit> {
+        val recording = recordings.get(id) ?: return Result.failure(IllegalStateException("It isn't on this phone any more"))
+        val file = recording.file?.let(::File)?.takeIf { it.exists() && it.length() > 0 }
+            ?: return Result.failure(IllegalStateException("Nothing recorded yet"))
+        val path = withContext(Dispatchers.IO) { runCatching { recordingServer.share(file) } }.getOrElse { return Result.failure(it) }
+        com.mwalczak.player.cast.RecordingCastService.start(appContext, id, recording.title, path, device)
+        return remote.playRecording(device, recordingServer.port, path, recording.title, positionMs, growing = recordings.active.value?.id == id)
+            .map { }
+            .onFailure { com.mwalczak.player.cast.RecordingCastService.stop(appContext) }
+    }
+
+    /** A phone's recording to play here (this device being the TV), until its screen opens. */
+    var pendingRecording: com.mwalczak.player.cast.RemoteCommand.PlayRecording? = null
+
     /** bunnyplayer://recordings (a recording's notification): show Recordings. */
     val openRecordings = MutableStateFlow(false)
 

@@ -62,6 +62,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Recording a live TV show the user scheduled, to watch later" />
         </service>
+        <service
+            android:name=".cast.RecordingCastService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Sending a recording from this phone to the user's TV on the local network" />
+        </service>
         <receiver
             android:name=".data.recordings.RecordingReceiver"
             android:exported="false" />

@@ -78,6 +78,9 @@ class RemoteControl(
     /** Set by the player screen so remote devices can see what is on. */
     val nowPlaying = MutableStateFlow<NowPlaying?>(null)
 
+    /** Set by the recording player while it plays a phone's recording. */
+    val nowRecording = MutableStateFlow<NowRecording?>(null)
+
     val deviceName: String =
         Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() }
             ?: listOf(Build.MANUFACTURER.replaceFirstChar { it.uppercase() }, Build.MODEL).distinct().joinToString(" ")
@@ -180,6 +183,23 @@ class RemoteControl(
         runCatching { send(device, RemoteRequest(type)) }
     }
 
+    /**
+     * Plays a recording this device serves on [port] at [path] on [device], from [positionMs].
+     * The TV doesn't need to be signed in for it.
+     */
+    suspend fun playRecording(device: RemoteDevice, port: Int, path: String, title: String, positionMs: Long, growing: Boolean): Result<RemoteStatus> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                send(device, RemoteRequest("recording", title = title, port = port, path = path, positionMs = positionMs, growing = growing))
+                    .also { status -> status.error?.let { throw IOException(it) } }
+            }
+        }
+
+    /** Moves the recording on [device] forward (or back, when negative) by [deltaMs]. */
+    suspend fun seekBy(device: RemoteDevice, deltaMs: Long): Result<RemoteStatus> = withContext(Dispatchers.IO) {
+        runCatching { send(device, RemoteRequest("seekby", positionMs = deltaMs)) }
+    }
+
     /** Switches [device] to another feed of the channel it shows. */
     suspend fun feed(device: RemoteDevice, channel: Channel): Result<RemoteStatus> = withContext(Dispatchers.IO) {
         runCatching { send(device, RemoteRequest("feed", channels = listOf(channel))) }
@@ -218,14 +238,14 @@ class RemoteControl(
                 runCatching {
                     c.soTimeout = 10_000
                     val request = MiniHttp.readRequest(c.getInputStream())
-                    val (code, status) = handle(request)
+                    val (code, status) = handle(request, c.inetAddress)
                     MiniHttp.writeJson(c.getOutputStream(), code, remoteJson.encodeToString(RemoteStatus.serializer(), status))
                 }
             }
         }
     }
 
-    private fun handle(request: MiniHttp.Request): Pair<Int, RemoteStatus> {
+    private fun handle(request: MiniHttp.Request, from: InetAddress): Pair<Int, RemoteStatus> {
         if (request.method == "GET" && request.path == "/status") return 200 to currentStatus()
         if (request.method != "POST" || request.path != "/command") return 404 to currentStatus(error = "not found")
 
@@ -260,6 +280,16 @@ class RemoteControl(
             "stop" -> emit(RemoteCommand.Stop)
             "reload" -> emit(RemoteCommand.Reload)
             "feed" -> emit(RemoteCommand.Feed(cmd.channels.firstOrNull() ?: return 400 to currentStatus(error = "no channel")))
+            "recording" -> {
+                val path = cmd.path?.takeIf { it.startsWith("/") && cmd.port in 1..65535 } ?: return 400 to currentStatus(error = "no recording")
+                // Served by the phone that sent this, at the address it came from.
+                val url = RemoteDevice("", from.hostAddress ?: return 400 to currentStatus(error = "no address"), cmd.port).baseUrl + path
+                emit(RemoteCommand.PlayRecording(url, path, cmd.title ?: "Recording", cmd.positionMs.coerceAtLeast(0), cmd.growing))
+                return 200 to currentStatus().copy(recording = cmd.title, recordingPath = path, positionMs = cmd.positionMs)
+            }
+            "pause" -> emit(RemoteCommand.Pause)
+            "resume" -> emit(RemoteCommand.Resume)
+            "seekby" -> emit(RemoteCommand.SeekBy(cmd.positionMs))
             else -> return 400 to currentStatus(error = "unknown command")
         }
         return 200 to currentStatus()
@@ -271,6 +301,7 @@ class RemoteControl(
 
     private fun currentStatus(error: String? = null): RemoteStatus {
         val now = nowPlaying.value
+        val recording = nowRecording.value
         return RemoteStatus(
             device = deviceName,
             signedIn = runBlocking { settings.currentCredentials() } != null,
@@ -280,6 +311,11 @@ class RemoteControl(
             count = now?.count ?: 0,
             streamId = now?.streamId ?: -1,
             error = error,
+            recording = recording?.title,
+            recordingPath = recording?.path,
+            positionMs = recording?.positionMs ?: -1,
+            durationMs = recording?.durationMs ?: -1,
+            paused = recording?.paused ?: false,
         )
     }
 

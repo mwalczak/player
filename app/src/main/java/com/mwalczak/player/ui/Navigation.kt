@@ -52,6 +52,8 @@ object Routes {
     const val PICKER = "picker/{id}"
     const val PLAYER = "player"
     const val RECORDING = "recording/{id}"
+    /** A phone's recording played on this TV. */
+    const val REMOTE_RECORDING = "recording-remote"
 
     fun category(id: String) = "category/${android.net.Uri.encode(id)}"
     fun list(id: String) = "list/$id"
@@ -112,8 +114,21 @@ class Actions(
     fun openList(id: String) = nav.navigate(Routes.list(id))
     fun openPicker(listId: String) = nav.navigate(Routes.picker(listId))
 
-    /** Plays a recording; from the live player (waiting for that recording) it takes its place. */
+    /**
+     * Plays a recording; on the TV instead when one is selected with the cast button. From the
+     * live player (waiting for that recording) it takes its place.
+     */
     fun openRecording(id: String) {
+        val target = container.remote.target.value
+        if (target != null) {
+            val recording = container.recordings.get(id) ?: return
+            container.appScope.launch {
+                container.castRecording(target, id, recording.positionMs)
+                    .onSuccess { Toast.makeText(context, "▶ ${recording.title} on ${target.name}", Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(context, "${target.name}: ${it.message}", Toast.LENGTH_LONG).show() }
+            }
+            return
+        }
         if (nav.currentDestination?.route == Routes.PLAYER) {
             nav.navigate(Routes.recording(id)) { popUpTo(Routes.PLAYER) { inclusive = true } }
         } else {
@@ -220,6 +235,15 @@ fun AppNavigation(container: AppContainer) {
         container.remote.commands.collect { command ->
             when (command) {
                 is RemoteCommand.Play -> actions.playLocally(command.queue)
+                is RemoteCommand.PlayRecording -> {
+                    // In place of whatever plays (a channel, another recording).
+                    container.pendingRecording = command
+                    val route = nav.currentDestination?.route
+                    if (route == Routes.LOGIN) nav.navigate(Routes.HOME) { popUpTo(0) }
+                    nav.navigate(Routes.REMOTE_RECORDING) {
+                        if (route == Routes.PLAYER || route == Routes.REMOTE_RECORDING) popUpTo(route) { inclusive = true }
+                    }
+                }
                 else -> Unit
             }
         }
@@ -241,6 +265,9 @@ fun AppNavigation(container: AppContainer) {
             ChannelPickerScreen(container, actions, listId = entry.arguments?.getString("id").orEmpty())
         }
         composable(Routes.PLAYER) { PlayerScreen(container, onExit = { actions.back() }, onWatchRecording = actions::openRecording) }
+        composable(Routes.REMOTE_RECORDING) {
+            com.mwalczak.player.ui.recordings.RemoteRecordingScreen(container, onExit = { actions.back() })
+        }
         composable(Routes.RECORDING) { entry ->
             com.mwalczak.player.ui.recordings.RecordingPlayerScreen(container, entry.arguments?.getString("id").orEmpty(), onExit = { actions.back() })
         }

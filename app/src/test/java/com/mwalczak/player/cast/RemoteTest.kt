@@ -17,13 +17,14 @@ class RemoteTest {
         val body = """{"type":"next"}"""
         val raw = "POST /command?x=1 HTTP/1.1\r\nHost: tv\r\ncontent-length: ${body.length}\r\n\r\n$body"
         val request = MiniHttp.readRequest(ByteArrayInputStream(raw.toByteArray()))
-        assertEquals(MiniHttp.Request("POST", "/command", body), request)
+        assertEquals(MiniHttp.Request("POST", "/command", body), request.copy(headers = emptyMap()))
+        assertEquals("tv", request.headers["host"])
     }
 
     @Test
     fun `reads a get request without body`() {
         val request = MiniHttp.readRequest(ByteArrayInputStream("GET /status HTTP/1.1\r\n\r\n".toByteArray()))
-        assertEquals(MiniHttp.Request("GET", "/status", ""), request)
+        assertEquals(MiniHttp.Request("GET", "/status", ""), request.copy(headers = emptyMap()))
     }
 
     @Test

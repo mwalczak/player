@@ -140,5 +140,16 @@
       "Home → Recordings: watch them later, also offline, with pause and seeking; a recording can be watched from its start while it still records",
       "Your account has one stream, so watching (and casting to the TV) waits while a recording runs"
     ]
+  },
+  {
+    "id": 16,
+    "date": "2026-11-29",
+    "title": "Recordings on the TV",
+    "items": [
+      "Play a phone's recording on the TV: pick the TV with the cast button, then tap a recording (or the cast button while watching one, to go on there)",
+      "The phone sends it over Wi-Fi, so it doesn't use your account's stream – it works even while another show records",
+      "Pause, ±seconds and stop from the phone's remote bar; the phone keeps sending with its screen off and remembers where the TV got to",
+      "Recording itself stays on phones and tablets (the TV has too little space)"
+    ]
   }
 ]

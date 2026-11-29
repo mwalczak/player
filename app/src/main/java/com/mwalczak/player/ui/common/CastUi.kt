@@ -26,6 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -165,6 +170,45 @@ fun RemoteBar(container: AppContainer, modifier: Modifier = Modifier) {
         }
     }
 
+    // A recording from this phone on the TV: pause and seek instead of channels.
+    if (s?.recording != null) {
+        fun seek(deltaMs: Long) {
+            scope.launch {
+                container.remote.seekBy(device, deltaMs)
+                    .onSuccess { container.remote.refreshSoon() }
+                    .onFailure { Toast.makeText(context, "${device.name}: ${it.message}", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CardShape, modifier = modifier) {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = RecordRed)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(device.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            s.recording + "  ·  " + clock(s.positionMs) + (if (s.durationMs > 0) " / " + clock(s.durationMs) else ""),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { container.remote.select(null) }) { Icon(Icons.Default.Close, "Stop casting") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { seek(-10_000) }) { Icon(Icons.Default.Replay10, "Back 10 seconds on TV") }
+                    IconButton(onClick = { send(if (s.paused) "resume" else "pause") }) {
+                        Icon(if (s.paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (s.paused) "Play on TV" else "Pause on TV")
+                    }
+                    IconButton(onClick = { seek(30_000) }) { Icon(Icons.Default.Forward30, "Forward 30 seconds on TV") }
+                    IconButton(onClick = {
+                        send("stop")
+                        com.mwalczak.player.cast.RecordingCastService.stop(context)
+                    }) { Icon(Icons.Default.Stop, "Stop on TV") }
+                }
+            }
+        }
+        return
+    }
+
     // Two rows, so every control fits on a phone held upright: what's on, then the buttons.
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CardShape, modifier = modifier) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
@@ -244,4 +288,14 @@ private fun FeedsDialog(container: AppContainer, status: RemoteStatus, onDismiss
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/** "1:05:09", "12:34" */
+private fun clock(ms: Long): String {
+    if (ms < 0) return "–"
+    val total = ms / 1000
+    val h = total / 3600
+    val m = total % 3600 / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
