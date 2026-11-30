@@ -199,5 +199,13 @@
       "A notification shows how far the conversion is, and it goes on if you leave the app",
       "If it still doesn't work, the recording shows exactly why"
     ]
+  },
+  {
+    "id": 22,
+    "date": "2026-11-30",
+    "title": "MP4 with the right sound",
+    "items": [
+      "Converting a recording with several sound tracks (e.g. TVP: MP2 and AC3) keeps the one this phone can play, instead of failing on the first"
+    ]
   }
 ]

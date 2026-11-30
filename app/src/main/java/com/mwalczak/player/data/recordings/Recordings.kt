@@ -196,12 +196,17 @@ class RecordingStore(context: Context, private val scope: CoroutineScope) {
             val part = File(ts.parentFile, ts.nameWithoutExtension + ".converting.mp4")
             val tracks = Mp4Converter.describeTracks(app, ts)
             val video = Mp4Converter.videoOf(tracks)
-            val quick = Mp4Converter.convert(app, ts, part, reencode = false, video) { p -> _converting.update { it + (id to Conversion(p, false)) } }
+            // The sound this phone can decode (often AC3 rather than the first track, MP2).
+            val sound = Mp4Converter.soundToKeep(tracks).getOrElse { error ->
+                _conversionErrors.update { it + (id to "MP4 didn't work: ${error.message}") }
+                return Result.failure(error)
+            }
+            val quick = Mp4Converter.convert(app, ts, part, reencode = false, video, sound) { p -> _converting.update { it + (id to Conversion(p, false)) } }
             val result = if (quick.isSuccess) {
                 quick
             } else {
                 _converting.update { it + (id to Conversion(0, reencoding = true)) }
-                Mp4Converter.convert(app, ts, part, reencode = true, video) { p -> _converting.update { it + (id to Conversion(p, true)) } }
+                Mp4Converter.convert(app, ts, part, reencode = true, video, sound) { p -> _converting.update { it + (id to Conversion(p, true)) } }
                     .recoverCatching { slow ->
                         throw IllegalStateException(
                             "${slow.message}. Copying first: ${quick.exceptionOrNull()?.message}. Tracks: ${Mp4Converter.label(tracks).ifBlank { "unknown" }}",
