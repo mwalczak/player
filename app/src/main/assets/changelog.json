@@ -207,5 +207,14 @@
     "items": [
       "Converting a recording with several sound tracks (e.g. TVP: MP2 and AC3) keeps the one this phone can play, instead of failing on the first"
     ]
+  },
+  {
+    "id": 23,
+    "date": "2026-11-30",
+    "title": "New MP4 converter",
+    "items": [
+      "Converting to MP4 now copes with TV recordings: the picture changing size, the sound changing channels, several sound tracks and jumps where the connection dropped",
+      "The picture is copied as it is (quick, same quality); AC3 or MP2 sound becomes AAC stereo"
+    ]
   }
 ]

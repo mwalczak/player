@@ -154,8 +154,8 @@ object Mp4Converter {
         return Result.success(soundFamily(keep) ?: keep)
     }
 
-    /** Reads the recording with only the sound tracks of [keepSound]'s kind (the others are left out). */
-    private fun onlySound(context: Context, keepSound: String?): ProgressiveMediaSource.Factory {
+    /** TS payload readers that leave out every sound track not of [keepSound]'s kind. */
+    fun onlySoundReaders(keepSound: String?): TsPayloadReader.Factory {
         val default = DefaultTsPayloadReaderFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val readers = object : TsPayloadReader.Factory {
             override fun createInitialPayloadReaders() = default.createInitialPayloadReaders()
@@ -166,6 +166,12 @@ object Mp4Converter {
                 return default.createPayloadReader(streamType, esInfo)
             }
         }
+        return readers
+    }
+
+    /** Reads the recording with only the sound tracks of [keepSound]'s kind (the others are left out). */
+    private fun onlySound(context: Context, keepSound: String?): ProgressiveMediaSource.Factory {
+        val readers = onlySoundReaders(keepSound)
         val extractors = ExtractorsFactory { arrayOf<Extractor>(TsExtractor(TsExtractor.MODE_SINGLE_PMT, TimestampAdjuster(0), readers)) }
         return ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), extractors)
     }

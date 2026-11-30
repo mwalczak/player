@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -201,7 +204,14 @@ class RecordingStore(context: Context, private val scope: CoroutineScope) {
                 _conversionErrors.update { it + (id to "MP4 didn't work: ${error.message}") }
                 return Result.failure(error)
             }
-            val quick = Mp4Converter.convert(app, ts, part, reencode = false, video, sound) { p -> _converting.update { it + (id to Conversion(p, false)) } }
+            // Picture copied, sound copied or made AAC: copes with what TV recordings hold.
+            val quick = withContext(Dispatchers.IO) {
+                val job = currentCoroutineContext()[Job]
+                runCatching {
+                    TsToMp4(sound).convert(ts, part, onProgress = { p -> _converting.update { it + (id to Conversion(p, false)) } }, cancelled = { job?.isActive == false })
+                    part
+                }.onFailure { part.delete() }
+            }
             val result = if (quick.isSuccess) {
                 quick
             } else {

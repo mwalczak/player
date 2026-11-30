@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.media3.ui)
     // Recordings (.ts) to MP4 for sharing, without re-encoding the picture.
     implementation(libs.media3.transformer)
+    implementation(libs.media3.muxer)
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
