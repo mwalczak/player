@@ -216,5 +216,13 @@
       "Converting to MP4 now copes with TV recordings: the picture changing size, the sound changing channels, several sound tracks and jumps where the connection dropped",
       "The picture is copied as it is (quick, same quality); AC3 or MP2 sound becomes AAC stereo"
     ]
+  },
+  {
+    "id": 24,
+    "date": "2026-12-25",
+    "title": "Back from a category",
+    "items": [
+      "Back from a category goes one step back: to Live TV's categories when it was opened there, to Home when opened from a tile on Home"
+    ]
   }
 ]

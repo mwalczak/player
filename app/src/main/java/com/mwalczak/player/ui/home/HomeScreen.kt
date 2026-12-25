@@ -670,7 +670,8 @@ fun CategoryScreen(container: AppContainer, actions: Actions, categoryId: String
     val library by container.library.library.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("") }
     val catalog = (state as? CatalogState.Ready)?.let { browsable ?: it.catalog }
-    BackHandler { actions.backHome() }
+    // One step back: to Live TV's categories, or Home when it was opened from a tile there.
+    BackHandler { actions.back() }
 
     val savedSearch = categoryId.takeIf { it.startsWith(SAVED_SEARCH) }?.removePrefix(SAVED_SEARCH)
     val title = when {
@@ -711,7 +712,7 @@ fun CategoryScreen(container: AppContainer, actions: Actions, categoryId: String
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         // One compact header row (back, title, filter) to leave the height for channels in landscape.
-        ScreenHeader(title, onBack = { actions.backHome() }) {
+        ScreenHeader(title, onBack = { actions.back() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = filter,

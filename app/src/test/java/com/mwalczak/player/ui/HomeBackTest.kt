@@ -88,4 +88,30 @@ class HomeBackTest {
         back()
         compose.onNodeWithText("Bunny Player").assertExists()
     }
+
+    @Test
+    fun `back from a category opened in Live TV goes back to Live TV, one step`() {
+        val container = (compose.activity.application as PlayerApp).container
+        lateinit var actions: Actions
+        compose.setContent {
+            val nav = rememberNavController()
+            val context = LocalContext.current
+            actions = remember(nav) { Actions(nav, container, context) }
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) { HomeScreen(container, actions) }
+                composable(Routes.CATEGORY) { entry ->
+                    com.mwalczak.player.ui.home.CategoryScreen(container, actions, entry.arguments?.getString("id").orEmpty())
+                }
+            }
+        }
+
+        compose.onNodeWithText("Live TV").performClick()
+        compose.onAllNodesWithText("Live TV").assertCountEquals(2) // title and tab
+        compose.runOnUiThread { actions.openCategory(com.mwalczak.player.ui.home.ALL_CHANNELS) }
+        compose.onNodeWithText("All channels").assertExists()
+
+        back()
+        compose.onAllNodesWithText("Live TV").assertCountEquals(2)
+        compose.onAllNodesWithText("Bunny Player").assertCountEquals(0)
+    }
 }
