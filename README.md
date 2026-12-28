@@ -96,6 +96,52 @@ Install on a device or Fire TV with `adb install app/build/outputs/apk/debug/app
 
 `.github/workflows/sync-server.yml` runs whenever `server/` changes on `main`. Like ip.walczaki.com, it tests the sync server, pushes an image built from `server/Dockerfile` to GHCR (`ghcr.io/mwalczak/player-sync`), and applies `server/k8s.yaml` on the VPS's k3s over ssh (secrets `VPS_HOST`, `VPS_SSH_KEY`). The data lives in the `sync-data` volume in namespace `bunny`.
 
+## Backups of the sync server
+
+Every night at 4:45 (Warsaw) the CronJob `backup` copies the sync server's database (everyone's setups and their
+history) to two [restic](https://restic.net) repositories and checks them:
+
+- `/mnt/backup/bunny` on the server's second disk, for mistakes, bad updates and a failure of the system disk,
+- `bunny` in the bucket `walczaki-backup` in Cloudflare R2, encrypted, for when the whole server is lost.
+
+Each keeps 14 daily, 8 weekly, 12 monthly and 10 yearly copies. Logins are not in them: the server never has them.
+
+The keys to R2 and the password of the copies there are in the secret `backup-r2`, made by hand as described in
+[garden](https://github.com/mwalczak/garden#backups), here in the namespace `bunny`. **Without the password the copies
+in R2 can't be read.** Without the secret, only the copy on the server is made.
+
+The workflow **Backups of the sync server** fails when the last good copy is over a day old, so GitHub sends an e-mail.
+Started by hand, it makes a copy right away. GitHub pauses scheduled workflows after 60 days without commits (it e-mails
+first): the copies go on, but nobody is told when they fail, so re-enable it under Actions.
+
+The disk is mounted at `/mnt/backup` by its line in `/etc/fstab`, and shared with the other projects. When it isn't
+mounted, copies fail instead of filling the system disk. A new server needs such a disk and the directory
+`/mnt/backup/bunny` (`sudo mkdir`) before its first copy.
+
+To restore, on the server:
+
+```sh
+kubectl -n bunny create job --from=cronjob/backup before-restore    # keep the present state too
+kubectl -n bunny wait --for=condition=complete job/before-restore --timeout=1h
+kubectl -n bunny logs job/before-restore                            # lists the copies: pick an ID
+
+kubectl -n bunny scale deployment/sync-server --replicas=0
+kubectl -n bunny wait --for=delete pod -l app=sync-server
+kubectl -n bunny create job --from=cronjob/restore restore --dry-run=client -o yaml |
+  sed 's/value: latest/value: 1a2b3c4d/' | kubectl apply -f -    # the ID; `latest` would be the copy just made
+kubectl -n bunny wait --for=condition=complete job/restore --timeout=1h
+kubectl -n bunny scale deployment/sync-server --replicas=1
+kubectl -n bunny delete job before-restore restore
+```
+
+To take the copy from R2, where the IDs differ, also add `-e 's/value: server/value: r2/'` to `sed` (and `-e` before the
+other expression). The job `before-restore` lists the copies of both. On a new server skip that job and take `latest`,
+before the first nightly copy.
+
+The database is replaced whole or not at all. When one person's setup went wrong, use *History* in the app instead. The
+server sends devices only newer revisions, so a device that synced after the copy was made doesn't get the restored
+setup by itself.
+
 ## Project layout
 
 ```
